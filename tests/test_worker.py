@@ -17,14 +17,18 @@ class WorkerTest(unittest.TestCase):
         self.database = self.root / "catalog.sqlite3"
 
     def call_worker(self, *images):
+        code, response = self.request({"paths": [str(image) for image in images]})
+        self.assertEqual(code, 0, response)
+        return response
+
+    def request(self, payload):
         run = subprocess.run(
             [sys.executable, str(WORKER), str(self.database)],
-            input=json.dumps({"paths": [str(image) for image in images]}),
+            input=json.dumps(payload),
             text=True,
             capture_output=True,
-            check=True,
         )
-        return json.loads(run.stdout)
+        return run.returncode, json.loads(run.stdout)
 
     def test_import_persists_and_deduplicates_by_path(self):
         image = self.root / "Trilha à noite.chd"
@@ -49,6 +53,24 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(response["added"], 1)
         self.assertEqual(response["games"][0]["bytes"], len(data.encode()) + 6)
         self.assertEqual(response["errors"][0]["file"], broken.name)
+
+    def test_prepare_rechecks_cue_tracks(self):
+        track = self.root / "track.bin"
+        track.write_bytes(b"fixture")
+        cue = self.root / "Local.cue"
+        cue.write_text('FILE "track.bin" BINARY\n', encoding="utf-8")
+        game = self.call_worker(cue)["games"][0]
+        self.assertEqual(game["extract_bytes"], 0)
+        self.assertTrue(game["available"])
+
+        code, response = self.request({"prepare_id": game["id"]})
+        self.assertEqual(code, 0)
+        self.assertEqual(Path(response["launch_path"]), cue.resolve())
+
+        track.unlink()
+        code, response = self.request({"prepare_id": game["id"]})
+        self.assertEqual(code, 1)
+        self.assertIn("track.bin", response["error"])
 
 
 if __name__ == "__main__":

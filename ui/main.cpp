@@ -1,293 +1,389 @@
-#include <QAbstractItemView>
+#include "controller.hpp"
+#include "cover_flow.hpp"
+
 #include <QApplication>
-#include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFrame>
-#include <QHeaderView>
+#include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
-#include <QLineEdit>
 #include <QLocale>
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
-#include <QSortFilterProxyModel>
-#include <QStandardItemModel>
+#include <QSettings>
+#include <QStackedWidget>
 #include <QStandardPaths>
-#include <QTableView>
-#include <QUrl>
+#include <QTabBar>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace {
-const QString stylesheet = QStringLiteral(R"CSS(
-    QWidget { background: #15171e; color: #eaeaf3; }
-    QFrame#sidebar { background: #101118; border-right: 1px solid #292b37; }
-    QFrame#sidebar QLabel { background: transparent; }
-    QLabel#brand { font-size: 23px; font-weight: bold; }
-    QLabel#pageTitle { font-size: 34px; font-weight: bold; }
-    QLabel#nav { background: #26213b; color: #d5c8ff; border-radius: 8px;
-                  padding: 10px 13px; font-weight: bold; }
-    QLabel[muted="true"] { color: #a7a9bc; }
-    QFrame#collection { background: #1c1e29; border: 1px solid #343647;
-                        border-radius: 12px; }
-    QFrame#collection QLabel { background: transparent; }
-    QLineEdit, QPushButton { min-height: 34px; padding: 2px 12px; border-radius: 7px;
-                             border: 1px solid #414357; background: #222433; }
-    QLineEdit:focus, QPushButton:focus { border: 1px solid #b49af8; }
-    QPushButton:hover { background: #303349; }
-    QPushButton#primary { background: #c2acf9; color: #201635; font-weight: bold; }
-    QPushButton#primary:hover { background: #d1c0fc; }
-    QPushButton:disabled { color: #a0a1b2; background: #2c2e3b; }
-    QTableView { background: #1c1e29; alternate-background-color: #222432;
-                 selection-background-color: #3a3055; selection-color: #fff;
-                 border: 0; outline: 0; }
-    QTableView::item { padding: 5px 9px; }
-    QHeaderView::section { padding: 8px; background: #282a38; color: #c1c3d2;
-                           border: 0; font-weight: bold; }
-)CSS");
+constexpr auto style = R"CSS(
+    QWidget#sky { color: #f5efff; }
+    QLabel, QTabBar, QStackedWidget { color: #f5efff; background: transparent; }
+    QTabBar::tab { background: transparent; color: #b8afd1; padding: 12px 25px; }
+    QTabBar::tab:selected { color: #faf5ff; background: rgba(129, 95, 184, 65);
+                            border-radius: 11px; }
+    QWidget#navigation, QWidget#panel { border: 1px solid rgba(192, 160, 255, 76);
+                        background: rgba(34, 28, 57, 163); border-radius: 17px; }
+    QLabel#title { font-size: 33px; font-weight: 700; }
+    QLabel#badge { color: #d6c5fa; padding: 5px 13px; border-radius: 12px;
+                   border: 1px solid rgba(199, 168, 255, 77);
+                   background: rgba(100, 64, 145, 65); }
+    QPushButton { color: #eee3ff; background: rgba(90, 58, 132, 119);
+                  border: 1px solid #7961a3; border-radius: 12px; padding: 9px 19px; }
+    QPushButton#play { color: #211232; font-size: 16px; font-weight: 700;
+                       border: 1px solid #e6cfff; padding: 11px 48px;
+                       background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                                   stop:0 #e0c8ff, stop:1 #aa85f8); }
+    QPushButton:hover, QPushButton#play:hover { background: #e4ccff; color: #211232; }
+    QPushButton:focus { border: 2px solid #fff; }
+    QPushButton#play:disabled, QPushButton:disabled {
+        color: #c3b3d8; background: #38294b; border: 1px solid #65527c; }
+)CSS";
 
-QLabel* label(const QString& text, QWidget* parent, bool muted = false) {
-    auto* result = new QLabel(text, parent);
-    result->setTextFormat(Qt::PlainText);
-    result->setProperty("muted", muted);
-    return result;
+QLabel* plainLabel(const QString& text, QWidget* parent) {
+    auto* label = new QLabel(text, parent);
+    label->setTextFormat(Qt::PlainText);
+    label->setAlignment(Qt::AlignCenter);
+    return label;
 }
 
-class Library final : public QWidget {
+class Library final : public Sky {
 public:
     Library() {
-        setWindowTitle(tr("Hub PS1 — Biblioteca"));
-        resize(1080, 680);
-        setMinimumSize(760, 490);
+        setObjectName("sky");
+        setWindowTitle(tr("Hub PS1"));
+        setMinimumSize(420, 485);
+        resize(1180, 760);
 
-        auto* shell = new QHBoxLayout(this);
-        shell->setContentsMargins(0, 0, 0, 0);
-        shell->setSpacing(0);
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(20, 22, 20, 24);
+        layout->setSpacing(17);
+        auto* navigation = new QWidget(this);
+        navigation->setObjectName("navigation");
+        auto* barLayout = new QHBoxLayout(navigation);
+        barLayout->setContentsMargins(5, 5, 5, 5);
+        auto* tabs = new QTabBar(navigation);
+        tabs->setAccessibleName(tr("Seções da Hub"));
+        tabs->setDrawBase(false);
+        tabs->setExpanding(false);
+        tabs->addTab(tr("Biblioteca"));
+        tabs->addTab(tr("Sessão Cache"));
+        tabs->addTab(tr("Ajustes"));
+        barLayout->addWidget(tabs);
+        layout->addWidget(navigation, 0, Qt::AlignHCenter);
 
-        auto* sidebar = new QFrame(this);
-        sidebar->setObjectName("sidebar");
-        sidebar->setFixedWidth(188);
-        auto* navigation = new QVBoxLayout(sidebar);
-        navigation->setContentsMargins(20, 30, 20, 20);
-        navigation->setSpacing(12);
-        auto* brand = label(tr("Hub PS1"), sidebar);
-        brand->setObjectName("brand");
-        navigation->addWidget(brand);
-        navigation->addSpacing(18);
-        auto* nav = label(tr("Biblioteca"), sidebar);
-        nav->setObjectName("nav");
-        navigation->addWidget(nav);
-        navigation->addStretch();
-        navigation->addWidget(label(tr("PlayStation 1"), sidebar, true));
-        shell->addWidget(sidebar);
+        pages = new QStackedWidget(this);
+        layout->addWidget(pages, 1);
+        makeLibrary();
+        makeSession();
+        makeSettings();
 
-        auto* content = new QWidget(this);
-        auto* body = new QVBoxLayout(content);
-        body->setContentsMargins(32, 28, 32, 22);
-        body->setSpacing(14);
-        auto* title = label(tr("Biblioteca"), content);
-        title->setObjectName("pageTitle");
-        body->addWidget(title);
-        body->addWidget(label(tr("Catálogo de imagens locais de PlayStation 1"), content, true));
-
-        auto* actions = new QHBoxLayout;
-        auto* search = new QLineEdit(content);
-        search->setPlaceholderText(tr("Buscar por título ou formato"));
-        search->setAccessibleName(tr("Buscar por título ou formato"));
-        search->setClearButtonEnabled(true);
-        importButton = new QPushButton(tr("Importar arquivos…"), content);
-        importButton->setObjectName("primary");
-        actions->addWidget(search, 1);
-        actions->addWidget(importButton);
-        body->addLayout(actions);
-
-        auto* collection = new QFrame(content);
-        collection->setObjectName("collection");
-        auto* list = new QVBoxLayout(collection);
-        list->setContentsMargins(12, 12, 12, 12);
-        count = label({}, collection, true);
-        list->addWidget(count);
-        table = new QTableView(collection);
-        table->setAlternatingRowColors(true);
-        table->setSelectionBehavior(QAbstractItemView::SelectRows);
-        table->setSelectionMode(QAbstractItemView::SingleSelection);
-        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        table->setShowGrid(false);
-        table->verticalHeader()->hide();
-        table->verticalHeader()->setDefaultSectionSize(39);
-        model.setHorizontalHeaderLabels({tr("Título"), tr("Formato"), tr("Tamanho")});
-        filter.setSourceModel(&model);
-        filter.setFilterKeyColumn(-1);
-        filter.setFilterCaseSensitivity(Qt::CaseInsensitive);
-        table->setModel(&filter);
-        table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-        table->setColumnWidth(1, 100);
-        table->setColumnWidth(2, 112);
-        list->addWidget(table, 1);
-        empty = label({}, collection, true);
-        empty->setAlignment(Qt::AlignCenter);
-        list->addWidget(empty, 1);
-        body->addWidget(collection, 1);
-
-        auto* footer = new QHBoxLayout;
-        status = label({}, content, true);
-        status->setWordWrap(true);
-        folderButton = new QPushButton(tr("Abrir pasta do arquivo"), content);
-        folderButton->setEnabled(false);
-        footer->addWidget(status, 1);
-        footer->addWidget(folderButton);
-        body->addLayout(footer);
-        shell->addWidget(content, 1);
-
-        connect(search, &QLineEdit::textChanged, this, [this](const QString& text) {
-            filter.setFilterFixedString(text);
-            updateCount();
+        connect(tabs, &QTabBar::currentChanged, this, [this](int index) {
+            pages->setCurrentIndex(index);
+            if (index == 0) flow->setFocus();
         });
-        connect(table->selectionModel(), &QItemSelectionModel::selectionChanged,
-                this, [this] {
-                    folderButton->setEnabled(table->selectionModel()->hasSelection());
-                });
-        connect(folderButton, &QPushButton::clicked, this, [this] {
-            const auto selected = table->selectionModel()->selectedRows();
-            if (selected.isEmpty()) return;
-            const QFileInfo file(selected.first().data(Qt::UserRole + 1).toString());
-            if (!file.isFile() ||
-                !QDesktopServices::openUrl(QUrl::fromLocalFile(file.absolutePath()))) {
-                status->setText(tr("O arquivo ou sua pasta não está disponível."));
-            }
-        });
-        connect(importButton, &QPushButton::clicked, this, [this] {
-            const auto paths = QFileDialog::getOpenFileNames(
-                this, tr("Importar imagens de PS1"), {},
-                tr("Imagens de PS1 (*.cue *.bin *.iso *.chd *.pbp);;Todos os arquivos (*)"));
-            if (!paths.isEmpty()) load(paths);
-        });
+        flow->changed = [this] { showSelected(); };
+        flow->activated = [this] { play(); };
+
         connect(&worker, &QProcess::started, this, [this] {
             worker.write(request);
             worker.closeWriteChannel();
         });
         connect(&worker, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
-                finish(tr("Não foi possível iniciar o Python 3.10+. %1").arg(worker.errorString()));
+                complete(tr("Não foi possível iniciar o Python. %1").arg(worker.errorString()));
             }
         });
         connect(&worker, &QProcess::finished, this, &Library::receive);
-        updateCount();
+        connect(&player, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) {
+                activeTitle.clear();
+                refreshSession();
+                notify(tr("Não foi possível iniciar o emulador. %1").arg(player.errorString()));
+            }
+        });
+        connect(&player, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+            activeTitle.clear();
+            refreshSession();
+            if (status != QProcess::NormalExit || code != 0)
+                notify(tr("O emulador encerrou com código %1.").arg(code));
+        });
+
+        connect(&poll, &QTimer::timeout, this, [this] {
+            const auto pressed = controller.pressed();
+            if (!isActiveWindow() || pages->currentIndex() != 0) return;
+            if (pressed & Controller::Left) flow->step(-1);
+            if (pressed & Controller::Right) flow->step(1);
+            if (pressed & Controller::Confirm) play();
+        });
+        poll.start(30);
+        flow->setFocus();
+        refreshSession();
     }
 
     ~Library() override {
-        disconnect(&worker, nullptr, this, nullptr);
-        if (worker.state() != QProcess::NotRunning) {
-            worker.kill();
-            worker.waitForFinished();
+        worker.disconnect(this);
+        player.disconnect(this);
+        // O processo do emulador pertence à sessão da Hub.
+        for (auto* process : {&worker, &player}) {
+            if (process->state() == QProcess::NotRunning) continue;
+            process->kill();
+            process->waitForFinished();
         }
     }
 
     void load(const QStringList& paths) {
+        requestWorker({{"paths", QJsonArray::fromStringList(paths)}}, false);
+    }
+
+    void preview() {
+        if (pending) return;
+        flow->setGames({
+            {-1, tr("Cidade Neon"), "CUE", {}, 0, true, true},
+            {-2, tr("Circuito Aurora"), "ISO", {}, 0, true, true},
+            {-3, tr("Expedição Boreal"), "PBP", {}, 0, true, true},
+            {-4, tr("Projeto Nébula"), "CHD", {}, 0, true, true}
+        });
+    }
+
+private:
+    void makeLibrary() {
+        auto* page = new QWidget(pages);
+        auto* layout = new QVBoxLayout(page);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(10);
+        flow = new CoverFlow(page);
+        layout->addWidget(flow, 1);
+        title = plainLabel({}, page);
+        title->setObjectName("title");
+        title->setWordWrap(true);
+        layout->addWidget(title);
+        badge = plainLabel({}, page);
+        badge->setObjectName("badge");
+        layout->addWidget(badge, 0, Qt::AlignHCenter);
+        playButton = new QPushButton(tr("Jogar"), page);
+        playButton->setObjectName("play");
+        layout->addWidget(playButton, 0, Qt::AlignHCenter);
+        layout->addSpacing(23);
+        connect(playButton, &QPushButton::clicked, this, &Library::play);
+        pages->addWidget(page);
+        showSelected();
+    }
+
+    QVBoxLayout* makePanel() {
+        auto* page = new QWidget(pages);
+        auto* layout = new QVBoxLayout(page);
+        auto* panel = new QWidget(page);
+        panel->setObjectName("panel");
+        panel->setMaximumWidth(500);
+        auto* options = new QVBoxLayout(panel);
+        options->setContentsMargins(24, 26, 24, 26);
+        options->setSpacing(12);
+        layout->addStretch();
+        layout->addWidget(panel, 0, Qt::AlignHCenter);
+        layout->addStretch();
+        pages->addWidget(page);
+        return options;
+    }
+
+    void makeSession() {
+        auto* panel = makePanel();
+        session = plainLabel({}, this);
+        session->setWordWrap(true);
+        panel->addWidget(session);
+    }
+
+    void makeSettings() {
+        auto* panel = makePanel();
+        importButton = new QPushButton(tr("Importar jogos…"));
+        auto* choose = new QPushButton(tr("Selecionar emulador…"));
+        auto* demo = new QPushButton(tr("Abrir demonstração"));
+        auto* reload = new QPushButton(tr("Voltar ao catálogo local"));
+        emuLabel = plainLabel({}, this);
+        emuLabel->setWordWrap(true);
+        panel->addWidget(importButton);
+        panel->addWidget(choose);
+        panel->addWidget(emuLabel);
+        panel->addWidget(demo);
+        panel->addWidget(reload);
+        updateEmulatorLabel();
+
+        connect(importButton, &QPushButton::clicked, this, [this] {
+            const auto paths = QFileDialog::getOpenFileNames(
+                this, tr("Importar imagens de PS1"), {},
+                tr("Imagens de PS1 (*.cue *.bin *.iso *.chd *.pbp);;Todos os arquivos (*)"));
+            if (!paths.isEmpty()) load(paths);
+        });
+        connect(choose, &QPushButton::clicked, this, [this] {
+            const auto path = QFileDialog::getOpenFileName(this, tr("Selecionar emulador"));
+            if (!path.isEmpty()) {
+                settings.setValue("player", path);
+                updateEmulatorLabel();
+            }
+        });
+        connect(demo, &QPushButton::clicked, this, [this] {
+            preview();
+            findChild<QTabBar*>()->setCurrentIndex(0);
+        });
+        connect(reload, &QPushButton::clicked, this, [this] {
+            load({});
+            findChild<QTabBar*>()->setCurrentIndex(0);
+        });
+    }
+
+    QString emulator() const {
+        return qEnvironmentVariable("HUB_PLAYER", settings.value("player").toString());
+    }
+
+    void updateEmulatorLabel() {
+        const auto name = QFileInfo(emulator()).fileName();
+        emuLabel->setText(name.isEmpty() ? tr("Emulador não configurado") : name);
+    }
+
+    void showSelected() {
+        const auto* game = flow->current();
+        title->setText(game ? game->title : tr("Importe jogos em Ajustes"));
+        badge->setVisible(game != nullptr);
+
+        if (game && !game->available) {
+            badge->setText(tr("Arquivo ausente"));
+        } else if (game && game->extractBytes > 0) {
+            badge->setText(QLocale().formattedDataSize(game->extractBytes));
+        } else {
+            badge->setText(tr("Pronto"));
+        }
+        playButton->setEnabled(game && !game->demo && game->available && !pending &&
+                               player.state() == QProcess::NotRunning && activeTitle.isEmpty());
+    }
+
+    void refreshSession() {
+        session->setText(activeTitle.isEmpty() ? tr("Nenhuma sessão em execução")
+                                              : tr("Em execução · %1").arg(activeTitle));
+        showSelected();
+    }
+
+    void play() {
+        if (!playButton->isEnabled()) return;
+        if (emulator().isEmpty()) {
+            notify(tr("Selecione um executável de emulador em Ajustes."));
+            return;
+        }
+        pendingTitle = flow->current()->title;
+        requestWorker({{"prepare_id", flow->current()->id}}, true);
+    }
+
+    void requestWorker(QJsonObject body, bool prepare) {
+        if (pending) return;
+        pending = true;
+        preparing = prepare;
         importButton->setEnabled(false);
-        status->setText(paths.isEmpty() ? tr("Carregando biblioteca…") : tr("Importando arquivos…"));
-        request = QJsonDocument(QJsonObject{{"paths", QJsonArray::fromStringList(paths)}})
-                      .toJson(QJsonDocument::Compact);
+        showSelected();
+
+        request = QJsonDocument(body).toJson(QJsonDocument::Compact);
         const auto database = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
                                   .filePath("biblioteca.sqlite3");
         const auto script = QDir(QCoreApplication::applicationDirPath()).filePath("hub_service.py");
 #ifdef Q_OS_WIN
         const auto program = qEnvironmentVariable("HUB_PYTHON", "py");
-        QStringList arguments = program == "py" ? QStringList{"-3"} : QStringList{};
+        QStringList args = program == "py" ? QStringList{"-3"} : QStringList{};
 #else
         const auto program = qEnvironmentVariable("HUB_PYTHON", "python3");
-        QStringList arguments;
+        QStringList args;
 #endif
-        arguments << script << database;
-        worker.start(program, arguments);
+        args << script << database;
+        worker.start(program, args);
     }
 
-private:
-    void updateCount() {
-        const auto shown = filter.rowCount();
-        count->setText(tr("%1 de %2 arquivos").arg(shown).arg(model.rowCount()));
-        table->setVisible(shown > 0);
-        empty->setVisible(shown == 0);
-        empty->setText(model.rowCount() == 0
-                           ? tr("Importe um arquivo para começar sua biblioteca.")
-                           : tr("Nenhum arquivo corresponde à busca."));
-    }
-
-    void finish(const QString& message) {
-        status->setText(message);
+    void complete(const QString& error = {}) {
+        pending = false;
         importButton->setEnabled(true);
-        updateCount();
+        showSelected();
+        if (!error.isEmpty()) notify(error);
     }
 
-    void receive(int exitCode, QProcess::ExitStatus exitStatus) {
+    void receive(int code, QProcess::ExitStatus status) {
         const auto response = QJsonDocument::fromJson(worker.readAllStandardOutput()).object();
-        const auto stderrOutput = QString::fromUtf8(worker.readAllStandardError()).trimmed();
-        if (exitStatus != QProcess::NormalExit || exitCode != 0 ||
-            !response.value("games").isArray()) {
-            const auto detail = response.value("error").toString(stderrOutput);
-            finish(detail.isEmpty() ? tr("O worker não retornou a biblioteca.")
-                                    : tr("Falha ao carregar a biblioteca. %1").arg(detail));
+        const auto diagnostics = QString::fromUtf8(worker.readAllStandardError()).trimmed();
+        if (status != QProcess::NormalExit || code != 0 || response.isEmpty()) {
+            complete(response.value("error").toString(
+                diagnostics.isEmpty() ? tr("O worker não respondeu.") : diagnostics));
+            return;
+        }
+        if (preparing) {
+            const auto path = response.value("launch_path").toString();
+            if (path.isEmpty()) {
+                complete(tr("O worker não preparou o jogo."));
+                return;
+            }
+            activeTitle = pendingTitle;
+            player.setWorkingDirectory(QFileInfo(path).absolutePath());
+            player.start(emulator(), {path});
+            refreshSession();
+            complete();
             return;
         }
 
-        model.removeRows(0, model.rowCount());
-        for (const auto entry : response.value("games").toArray()) {
-            const auto game = entry.toObject();
-            const auto path = game.value("path").toString();
-            auto* title = new QStandardItem(game.value("title").toString());
-            title->setData(path, Qt::UserRole + 1);
-            title->setToolTip(path);
-            model.appendRow({title,
-                new QStandardItem(game.value("format").toString()),
-                new QStandardItem(QLocale().formattedDataSize(game.value("bytes").toInteger()))});
+        QList<Game> games;
+        for (const auto item : response.value("games").toArray()) {
+            const auto game = item.toObject();
+            games.append({game["id"].toInteger(), game["title"].toString(),
+                          game["format"].toString(), game["path"].toString(),
+                          game["extract_bytes"].toInteger(), game["available"].toBool(true)});
         }
+        flow->setGames(std::move(games));
 
-        const auto added = response.value("added").toInt();
-        const auto errors = response.value("errors").toArray();
-        if (errors.isEmpty()) {
-            finish(added > 0 ? tr("Arquivos adicionados: %1").arg(added)
-                             : tr("Biblioteca atualizada."));
-            return;
+        QStringList errors;
+        for (const auto item : response.value("errors").toArray()) {
+            const auto error = item.toObject();
+            errors.append(tr("%1 — %2").arg(error["file"].toString(), error["message"].toString()));
         }
+        complete(errors.join('\n'));
+    }
 
-        QStringList details;
-        for (const auto entry : errors) {
-            const auto error = entry.toObject();
-            details << tr("%1 — %2").arg(error.value("file").toString(),
-                                        error.value("message").toString());
-        }
-        finish(tr("Adicionados: %1 · com erro: %2").arg(added).arg(errors.size()));
-        QMessageBox message(QMessageBox::Warning, tr("Importação parcial"),
-                            tr("Alguns arquivos não puderam ser catalogados."),
-                            QMessageBox::Ok, this);
-        message.setDetailedText(details.join('\n'));
-        message.exec();
+    void notify(const QString& message) {
+        auto* dialog = new QMessageBox(QMessageBox::Information, tr("Hub PS1"), message,
+                                       QMessageBox::Ok, this);
+        dialog->setTextFormat(Qt::PlainText);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->open();
     }
 
     QProcess worker;
+    QProcess player;
+    QSettings settings;
+    QTimer poll;
+    Controller controller;
     QByteArray request;
-    QStandardItemModel model;
-    QSortFilterProxyModel filter;
-    QTableView* table{};
-    QLabel* count{};
-    QLabel* empty{};
-    QLabel* status{};
+    QString activeTitle;
+    QString pendingTitle;
+    bool pending = false;
+    bool preparing = false;
+    QStackedWidget* pages{};
+    CoverFlow* flow{};
+    QLabel* title{};
+    QLabel* badge{};
+    QLabel* session{};
+    QLabel* emuLabel{};
     QPushButton* importButton{};
-    QPushButton* folderButton{};
+    QPushButton* playButton{};
 };
-} // namespace
+}
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     app.setApplicationName("Hub PS1");
     app.setOrganizationName("Hub PS1");
-    app.setStyleSheet(stylesheet);
+    app.setStyleSheet(style);
     Library library;
     library.show();
-    library.load(app.arguments().mid(1));
+    const auto args = app.arguments().mid(1);
+    if (args == QStringList{"--demo"}) library.preview();
+    else library.load(args);
     return app.exec();
 }

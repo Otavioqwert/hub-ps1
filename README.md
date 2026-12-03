@@ -23,6 +23,10 @@ No Linux, use `cmake -S . -B build`, `cmake --build build` e `./build/hub-ps1`. 
 python -m unittest discover -s tests -v
 ```
 
-Use **Importar arquivos…** para adicionar uma imagem local. Busque pelo nome ou formato e selecione **Abrir pasta do arquivo** para localizar a origem. Também é possível passar caminhos na linha de comando.
+Use **Ajustes → Importar jogos…** para catalogar imagens locais. Se houver um JPG ou PNG com o mesmo nome e na mesma pasta da imagem, a Biblioteca usa esse arquivo como capa. Por exemplo, `Jogo.cue` pode usar `Jogo.jpg`.
 
-A etapa seguinte integra o núcleo PCSX-ReARMed via libretro e implementa o cache C++ sob demanda.
+As setas esquerda e direita, rodas de mouse, arraste horizontal e clique nas capas laterais mudam a seleção. Enter, Espaço ou o botão A de um controle iniciam o jogo selecionado. O controle usa XInput no Windows e SDL2, quando disponível, no Linux.
+
+Em **Ajustes → Selecionar emulador…**, aponte para um executável que aceite o caminho da imagem como argumento. Também é possível configurar `HUB_PLAYER`. A aba **Sessão Cache** mostra se o emulador está em execução. Jogos locais recebem o badge **Pronto** e o worker verifica a imagem e suas faixas ao jogar. A compactação e a extração sob demanda entram na etapa do motor C++.
+
+Use `--demo` ao abrir o aplicativo para ver quatro capas fictícias, ou selecione **Abrir demonstração** em Ajustes. Para importar imagens na inicialização, passe seus caminhos como argumentos.

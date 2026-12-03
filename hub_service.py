@@ -83,7 +83,20 @@ def catalog(database, paths):
                 "SELECT id, title, format, bytes, path FROM games ORDER BY title COLLATE NOCASE, id"
             )
         ]
+    for game in games:
+        game["available"] = Path(game["path"]).is_file()
+        game["extract_bytes"] = 0  # As imagens locais já estão prontas para abrir.
     return {"games": games, "added": added, "errors": errors}
+
+
+def prepare(database, game_id):
+    with sqlite3.connect(database) as connection:
+        row = connection.execute("SELECT path FROM games WHERE id = ?", (game_id,)).fetchone()
+    if row is None:
+        raise ValueError("O jogo não está mais no catálogo.")
+
+    _, _, _, path = inspect_image(row[0])
+    return {"launch_path": path}
 
 
 def main():
@@ -91,11 +104,20 @@ def main():
         if len(sys.argv) != 2:
             raise ValueError("Informe o caminho do banco da biblioteca.")
         request = json.load(sys.stdin.buffer)
-        paths = request.get("paths") if isinstance(request, dict) else None
-        if not isinstance(paths, list) or any(not isinstance(path, str) for path in paths):
-            raise ValueError("O pedido deve conter uma lista de caminhos.")
-        response = catalog(Path(sys.argv[1]), paths)
-    except (OSError, ValueError, sqlite3.Error) as error:
+        if not isinstance(request, dict):
+            raise ValueError("Formato de pedido inválido.")
+        database = Path(sys.argv[1])
+        if "prepare_id" in request:
+            game_id = request["prepare_id"]
+            if type(game_id) is not int or game_id <= 0:
+                raise ValueError("ID de jogo inválido.")
+            response = prepare(database, game_id)
+        else:
+            paths = request.get("paths")
+            if not isinstance(paths, list) or any(not isinstance(path, str) for path in paths):
+                raise ValueError("O pedido deve conter uma lista de caminhos.")
+            response = catalog(database, paths)
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
         print(json.dumps({"error": str(error)}))
         return 1
 

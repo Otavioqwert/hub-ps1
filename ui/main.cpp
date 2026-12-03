@@ -3,6 +3,12 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QDesktopServices>
+#include <QInputDialog>
+#include <QListWidget>
+#include <QLineEdit>
+#include <QDialogButtonBox>
+#include <QUrl>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -203,17 +209,26 @@ private:
         auto* panel = makePanel();
         importButton = new QPushButton(tr("Importar jogos…"));
         auto* choose = new QPushButton(tr("Selecionar emulador…"));
+        auto* search = new QPushButton(tr("Buscar no Internet Archive…"));
         auto* demo = new QPushButton(tr("Abrir demonstração"));
         auto* reload = new QPushButton(tr("Voltar ao catálogo local"));
         emuLabel = plainLabel({}, this);
         emuLabel->setWordWrap(true);
         panel->addWidget(importButton);
+        panel->addWidget(search);
         panel->addWidget(choose);
         panel->addWidget(emuLabel);
         panel->addWidget(demo);
         panel->addWidget(reload);
         updateEmulatorLabel();
 
+        connect(search, &QPushButton::clicked, this, [this] {
+            bool accepted = false;
+            const auto query = QInputDialog::getText(
+                this, tr("Internet Archive"), tr("Buscar jogo"), QLineEdit::Normal, {}, &accepted);
+            if (accepted && !query.trimmed().isEmpty())
+                requestWorker({{"search_archive", query}}, false);
+        });
         connect(importButton, &QPushButton::clicked, this, [this] {
             const auto paths = QFileDialog::getOpenFileNames(
                 this, tr("Importar imagens de PS1"), {},
@@ -329,6 +344,12 @@ private:
             return;
         }
 
+        if (response.value("archive_results").isArray()) {
+            complete();
+            showArchiveResults(response.value("archive_results").toArray());
+            return;
+        }
+
         QList<Game> games;
         for (const auto item : response.value("games").toArray()) {
             const auto game = item.toObject();
@@ -344,6 +365,34 @@ private:
             errors.append(tr("%1 — %2").arg(error["file"].toString(), error["message"].toString()));
         }
         complete(errors.join('\n'));
+    }
+
+    void showArchiveResults(const QJsonArray& results) {
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("Resultados do Internet Archive"));
+        dialog.resize(600, 420);
+        QVBoxLayout layout(&dialog);
+        auto* list = new QListWidget(&dialog);
+        for (const auto value : results) {
+            const auto item = value.toObject();
+            auto* row = new QListWidgetItem(item.value("title").toString(), list);
+            row->setData(Qt::UserRole, item.value("identifier").toString());
+        }
+        layout.addWidget(list);
+        if (results.isEmpty()) layout.addWidget(plainLabel(tr("Nenhum resultado encontrado."), &dialog));
+        QDialogButtonBox buttons(QDialogButtonBox::Close, &dialog);
+        auto* open = buttons.addButton(tr("Abrir página"), QDialogButtonBox::ActionRole);
+        connect(open, &QPushButton::clicked, &dialog, [&] {
+            const auto* selected = list->currentItem();
+            if (!selected) return;
+            const auto id = selected->data(Qt::UserRole).toString().toUtf8();
+            const auto url = QUrl(QStringLiteral("https://archive.org/details/") +
+                                  QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(id))));
+            QDesktopServices::openUrl(url);
+        });
+        connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        layout.addWidget(&buttons);
+        dialog.exec();
     }
 
     void notify(const QString& message) {

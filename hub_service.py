@@ -4,6 +4,8 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 FORMATS = {".cue", ".bin", ".iso", ".chd", ".pbp"}
 CUE_FILE = re.compile(r'^\s*FILE\s+(?:"([^"]+)"|(\S+))\s+\S+', re.IGNORECASE)
@@ -99,6 +101,37 @@ def prepare(database, game_id):
     return {"launch_path": path}
 
 
+def search_archive(query):
+    query = query.strip()
+    if not query or len(query) > 150:
+        raise ValueError("Informe um termo de busca de até 150 caracteres.")
+    # Os termos são tratados como texto, sem permitir alterar a consulta Lucene.
+    terms = re.findall(r"[\w]+", query, flags=re.UNICODE)
+    if not terms:
+        raise ValueError("Informe um termo de busca válido.")
+    phrase = " AND ".join('"' + term + '"' for term in terms[:12])
+    params = urlencode({
+        "q": f"mediatype:software AND (playstation OR ps1 OR psx) AND ({phrase})",
+        "fl[]": ["identifier", "title"],
+        "rows": 40,
+        "page": 1,
+        "output": "json",
+    }, doseq=True)
+    request = Request(
+        "https://archive.org/advancedsearch.php?" + params,
+        headers={"User-Agent": "HubPS1/0.1 (local library)"},
+    )
+    with urlopen(request, timeout=20) as response:
+        data = json.load(response)
+    results = []
+    for item in data.get("response", {}).get("docs", []):
+        identifier = item.get("identifier")
+        title = item.get("title")
+        if isinstance(identifier, str) and isinstance(title, str):
+            results.append({"identifier": identifier, "title": title})
+    return {"archive_results": results}
+
+
 def main():
     try:
         if len(sys.argv) != 2:
@@ -107,7 +140,12 @@ def main():
         if not isinstance(request, dict):
             raise ValueError("Formato de pedido inválido.")
         database = Path(sys.argv[1])
-        if "prepare_id" in request:
+        if "search_archive" in request:
+            query = request["search_archive"]
+            if not isinstance(query, str):
+                raise ValueError("Termo de busca inválido.")
+            response = search_archive(query)
+        elif "prepare_id" in request:
             game_id = request["prepare_id"]
             if type(game_id) is not int or game_id <= 0:
                 raise ValueError("ID de jogo inválido.")

@@ -30,3 +30,7 @@ As setas esquerda e direita, rodas de mouse, arraste horizontal e clique nas cap
 Em **Ajustes → Selecionar emulador…**, aponte para um executável que aceite o caminho da imagem como argumento. Também é possível configurar `HUB_PLAYER`. A aba **Sessão Cache** mostra se o emulador está em execução. Jogos locais recebem o badge **Pronto** e o worker verifica a imagem e suas faixas ao jogar. A compactação e a extração sob demanda entram na etapa do motor C++.
 
 Use `--demo` ao abrir o aplicativo para ver quatro capas fictícias, ou selecione **Abrir demonstração** em Ajustes. Para importar imagens na inicialização, passe seus caminhos como argumentos.
+
+## Busca no Internet Archive
+
+Em **Ajustes → Buscar no Internet Archive…**, digite o nome de um jogo e selecione um resultado para abrir sua página no navegador. Os resultados dependem dos metadados públicos da coleção e podem incluir itens que não são de PS1. Verifique o formato e o conteúdo antes de importar uma imagem local.

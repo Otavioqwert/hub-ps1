@@ -30,6 +30,7 @@ public:
     void setGames(QList<Game> games);
     const Game* current() const;
     void step(int delta);
+    void selectId(qint64 id);
     std::function<void()> changed;
     std::function<void()> activated;
 

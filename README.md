@@ -41,4 +41,4 @@ Use `--demo` ao abrir o aplicativo para ver quatro capas fictícias, ou selecion
 
 ## Busca no Internet Archive
 
-Em **Ajustes → Buscar no Internet Archive…**, digite o nome de um jogo e selecione um resultado para abrir sua página no navegador. Os resultados dependem dos metadados públicos da coleção e podem incluir itens que não são de PS1. Verifique o formato e o conteúdo antes de importar uma imagem local.
+Na Biblioteca, use **Buscar online**, selecione um resultado e clique em **Ver arquivos**. Selecione um CHD, ISO ou PBP e clique em **Instalar**. A Hub mostra o progresso, confere o tamanho e o SHA-1 quando disponível e adiciona o arquivo ao catálogo. Clique em **Jogar** para abri-lo no emulador configurado. A busca usa os metadados públicos e pode incluir itens de outros sistemas. A instalação direta cobre arquivos individuais CHD, ISO e PBP. Para BIN/CUE e múltiplas faixas, baixe o conjunto e use **Adicionar** para importar o CUE.

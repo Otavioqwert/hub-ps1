@@ -1,10 +1,13 @@
 """Worker local da biblioteca. Recebe JSON pela entrada padrão."""
 import json
+import hashlib
+import os
+import tempfile
 from pathlib import Path
 import re
 import sqlite3
 import sys
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 from urllib.request import Request, urlopen
 
 FORMATS = {".cue", ".bin", ".iso", ".chd", ".pbp"}
@@ -132,6 +135,79 @@ def search_archive(query):
     return {"archive_results": results}
 
 
+def archive_files(identifier):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", identifier) or identifier in {".", ".."}:
+        raise ValueError("Identificador do Internet Archive inválido.")
+    request = Request("https://archive.org/metadata/" + quote(identifier, safe=""),
+                      headers={"User-Agent": "HubPS1/0.1"})
+    with urlopen(request, timeout=20) as response:
+        data = json.load(response)
+    if data.get("is_dark") or data.get("metadata", {}).get("access-restricted-item") == "true":
+        raise ValueError("Este item tem acesso restrito no Internet Archive.")
+    files = []
+    for item in data.get("files", []):
+        name = item.get("name", "")
+        if (not isinstance(name, str) or Path(name).suffix.lower() not in {".chd", ".iso", ".pbp"}
+                or item.get("private") in ("true", True)):
+            continue
+        try:
+            size = int(item.get("size", 0))
+        except (ValueError, TypeError):
+            continue
+        if size > 0:
+            files.append({"name": name, "size": size, "sha1": item.get("sha1", "")})
+    return {"archive_files": files, "identifier": identifier}
+
+
+def install_archive(database, identifier, filename):
+    metadata = archive_files(identifier)
+    item = next((entry for entry in metadata["archive_files"] if entry["name"] == filename), None)
+    if not item:
+        raise ValueError("Arquivo indisponível para download.")
+    directory = database.parent / "downloads" / identifier
+    directory.mkdir(parents=True, exist_ok=True)
+    safe_name = Path(filename.replace("\\", "/")).name
+    if safe_name in ("", ".", "..") or ":" in safe_name:
+        raise ValueError("Nome de arquivo inválido.")
+    destination = directory / safe_name
+    if destination.exists():
+        raise ValueError("Já existe um arquivo com esse nome na pasta de downloads.")
+    request = Request("https://archive.org/download/" + quote(identifier, safe="") + "/" +
+                      quote(filename, safe="/"), headers={"User-Agent": "HubPS1/0.1"})
+    temporary = None
+    try:
+        with urlopen(request, timeout=30) as response, tempfile.NamedTemporaryFile(
+                dir=directory, prefix=".hub-", suffix=".part", delete=False) as output:
+            temporary = Path(output.name)
+            sha1 = hashlib.sha1()
+            total = 0
+            last_percent = -1
+            while chunk := response.read(1024 * 256):
+                total += len(chunk)
+                if total > item["size"]:
+                    raise ValueError("Download maior que o tamanho informado pelo Archive.")
+                output.write(chunk)
+                sha1.update(chunk)
+                percent = total * 100 // item["size"]
+                if percent != last_percent:
+                    print(json.dumps({"progress": percent}), file=sys.stderr, flush=True)
+                    last_percent = percent
+        if total != item["size"]:
+            raise ValueError("Download incompleto.")
+        if item["sha1"] and sha1.hexdigest().lower() != item["sha1"].lower():
+            raise ValueError("O SHA-1 do arquivo baixado não corresponde ao catálogo.")
+        # Link é atômico e não sobrescreve um arquivo criado concorrentemente.
+        os.link(temporary, destination)
+        temporary.unlink()
+        temporary = None
+        result = catalog(database, [str(destination)])
+        result["installed_path"] = str(destination)
+        return result
+    finally:
+        if temporary:
+            temporary.unlink(missing_ok=True)
+
+
 def main():
     try:
         if len(sys.argv) != 2:
@@ -140,7 +216,12 @@ def main():
         if not isinstance(request, dict):
             raise ValueError("Formato de pedido inválido.")
         database = Path(sys.argv[1])
-        if "search_archive" in request:
+        if "archive_files" in request:
+            response = archive_files(request["archive_files"])
+        elif "install_archive" in request:
+            item = request["install_archive"]
+            response = install_archive(database, item["identifier"], item["name"])
+        elif "search_archive" in request:
             query = request["search_archive"]
             if not isinstance(query, str):
                 raise ValueError("Termo de busca inválido.")
@@ -155,7 +236,7 @@ def main():
             if not isinstance(paths, list) or any(not isinstance(path, str) for path in paths):
                 raise ValueError("O pedido deve conter uma lista de caminhos.")
             response = catalog(database, paths)
-    except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+    except (OSError, ValueError, RuntimeError, sqlite3.Error, TypeError, KeyError) as error:
         print(json.dumps({"error": str(error)}))
         return 1
 

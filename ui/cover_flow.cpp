@@ -78,6 +78,15 @@ void CoverFlow::select(int index) {
     if (changed) changed();
 }
 
+void CoverFlow::selectId(qint64 id) {
+    for (int index = 0; index < games.size(); ++index) {
+        if (games[index].id == id) {
+            select(index);
+            return;
+        }
+    }
+}
+
 void CoverFlow::step(int delta) {
     select(selected + delta);
 }

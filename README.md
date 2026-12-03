@@ -1,0 +1,28 @@
+# Hub PS1
+
+Biblioteca desktop de imagens locais de PlayStation 1. A interface C++/Qt chama um worker Python por subprocesso. O worker indexa caminhos, formatos e tamanhos em SQLite. A importação preserva os arquivos nas pastas de origem. Importe o `.cue` de um disco com múltiplas faixas para registrar o conjunto em uma linha.
+
+## Executar
+
+Requer Qt 6.5 ou posterior com Widgets, compilador C++17, CMake 3.21 ou posterior e Python 3.10 ou posterior.
+
+No Developer PowerShell do Visual Studio, ajuste o caminho ao kit Qt instalado.
+
+```powershell
+cmake -S . -B build -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64
+cmake --build build --config Release
+$env:Path = 'C:\Qt\6.8.3\msvc2022_64\bin;' + $env:Path
+.\build\Release\hub-ps1.exe
+```
+
+No Linux, use `cmake -S . -B build`, `cmake --build build` e `./build/hub-ps1`. Se o Qt foi instalado em uma pasta personalizada, informe o caminho em `-DCMAKE_PREFIX_PATH`. Em ambos os sistemas, `HUB_PYTHON` pode apontar para um executável Python específico.
+
+## Testar
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+Use **Importar arquivos…** para adicionar uma imagem local. Busque pelo nome ou formato e selecione **Abrir pasta do arquivo** para localizar a origem. Também é possível passar caminhos na linha de comando.
+
+A etapa seguinte integra o núcleo PCSX-ReARMed via libretro e implementa o cache C++ sob demanda.

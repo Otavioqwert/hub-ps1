@@ -253,7 +253,8 @@ private:
     }
 
     QString emulator() const {
-        return qEnvironmentVariable("HUB_PLAYER", settings.value("player").toString());
+        const auto configured = settings.value("player").toString();
+        return configured.isEmpty() ? qEnvironmentVariable("HUB_PLAYER") : configured;
     }
 
     void updateEmulatorLabel() {

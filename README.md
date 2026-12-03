@@ -2,7 +2,15 @@
 
 Biblioteca desktop de imagens locais de PlayStation 1. A interface C++/Qt chama um worker Python por subprocesso. O worker indexa caminhos, formatos e tamanhos em SQLite. A importação preserva os arquivos nas pastas de origem. Importe o `.cue` de um disco com múltiplas faixas para registrar o conjunto em uma linha.
 
-## Executar
+## Início rápido no Windows
+
+Baixe ou clone a branch `frontend/cover-flow` completa e extraia o ZIP. Execute `setup.bat` uma vez. Ele instala ou prepara Python, ferramentas C++ do Visual Studio 2022, CMake, Qt e o DuckStation oficial, e compila a Hub. A instalação usa internet e pode exigir confirmação do Windows. Em seguida, abra `start.bat`.
+
+O DuckStation precisa de uma BIOS obtida do seu próprio console, configurada no primeiro uso do emulador. Na Hub, importe sua imagem em **Ajustes → Importar jogos…**. É possível substituir o emulador em **Ajustes → Selecionar emulador…**.
+
+O setup aceita Windows x64. Use `start.bat --demo` para abrir a demonstração visual.
+
+## Compilação manual
 
 Requer Qt 6.5 ou posterior com Widgets, compilador C++17, CMake 3.21 ou posterior e Python 3.10 ou posterior.
 
